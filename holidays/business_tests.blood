@@ -1,0 +1,71 @@
+namespace holidays
+
+priv fn add_iso(c: Country, text: str, n: i64) -> str fails { InvalidDate, UnsupportedYear } {
+    add_business_days(c, parse_date(text)?, n)?.to_iso()
+}
+
+priv fn between(c: Country, a: str, b: str) -> i64 fails { InvalidDate, UnsupportedYear } {
+    business_days_between(c, parse_date(a)?, parse_date(b)?)?
+}
+
+priv fn business(c: Country, text: str) -> bool fails { InvalidDate, UnsupportedYear } {
+    is_business_day(c, parse_date(text)?)?
+}
+
+test "business days skip weekends and holidays" {
+    assert !business(Country.US, "2026-11-26")?
+    assert business(Country.US, "2026-11-27")?
+    assert !business(Country.US, "2026-11-28")?
+    assert !business(Country.US, "2027-07-05")?
+    assert business(Country.GB, "2026-11-26")?
+    assert !business(Country.GB, "2026-04-06")?
+    assert !business(Country.JP, "2026-09-22")?
+    assert is_weekend(Country.FR, parse_date("2026-12-27")?)
+}
+
+test "adding business days across weekends and holidays" {
+    assert add_iso(Country.US, "2026-12-24", 3)? == "2026-12-30"
+    assert add_iso(Country.US, "2026-12-31", 1)? == "2027-01-04"
+    assert add_iso(Country.GB, "2026-04-02", 1)? == "2026-04-07"
+    assert add_iso(Country.GB, "2026-12-24", 1)? == "2026-12-29"
+    assert add_iso(Country.JP, "2026-04-30", 1)? == "2026-05-01"
+    assert add_iso(Country.JP, "2026-05-01", 1)? == "2026-05-07"
+    assert add_iso(Country.DE, "2026-05-13", 1)? == "2026-05-15"
+    // Starting on a weekend: the first business day after it counts as one.
+    assert add_iso(Country.US, "2026-12-26", 1)? == "2026-12-28"
+    assert add_iso(Country.US, "2026-12-26", 0)? == "2026-12-26"
+}
+
+test "negative offsets go backward" {
+    assert add_iso(Country.US, "2026-11-30", -2)? == "2026-11-25"
+    assert add_iso(Country.US, "2027-01-04", -1)? == "2026-12-31"
+    assert add_iso(Country.GB, "2026-04-07", -1)? == "2026-04-02"
+    assert add_iso(Country.US, "2026-12-30", -3)? == "2026-12-24"
+}
+
+test "leap days count as business days" {
+    assert add_iso(Country.US, "2028-02-28", 1)? == "2028-02-29"
+    assert add_iso(Country.US, "2028-02-29", 1)? == "2028-03-01"
+    assert add_iso(Country.FR, "2024-02-28", 2)? == "2024-03-01"
+    assert between(Country.US, "2028-02-01", "2028-03-01")? == 20
+    assert between(Country.US, "2026-02-01", "2026-03-01")? == 19
+}
+
+test "counting business days between two dates" {
+    assert between(Country.US, "2026-12-21", "2027-01-04")? == 8
+    assert between(Country.US, "2027-01-04", "2026-12-21")? == -8
+    assert between(Country.US, "2026-11-26", "2026-11-26")? == 0
+    assert between(Country.US, "2026-11-27", "2026-11-30")? == 1
+    assert between(Country.US, "2026-01-01", "2027-01-01")? == 250
+    let start = parse_date("2026-03-02")?
+    let end = add_business_days(Country.JP, start, 45)?
+    assert business_days_between(Country.JP, start, end)? == 45
+}
+
+test "offsets outside the supported years fail" {
+    assert (add_iso(Country.US, "2099-12-30", 5) ?? "failed") == "failed"
+    assert (add_iso(Country.US, "2000-01-04", -5) ?? "failed") == "failed"
+    assert (add_iso(Country.US, "2026-01-01", 1_000_000) ?? "failed") == "failed"
+    assert (add_iso(Country.US, "2026-01-01", std.i64.MIN) ?? "failed") == "failed"
+    assert (between(Country.US, "1999-12-01", "2026-01-01") ?? -1) == -1
+}

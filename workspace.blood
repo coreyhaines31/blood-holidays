@@ -1,0 +1,4 @@
+Workspace {
+    members: ["holidays", "cli"]
+    toolchain: "0.0.24"
+}

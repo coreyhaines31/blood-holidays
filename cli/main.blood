@@ -1,0 +1,392 @@
+/// The `holidays` command-line tool: a thin layer over the `holidays` library.
+namespace holidays_cli
+
+pub const VERSION: str = "0.1.0"
+
+pub const USAGE: str = """
+    holidays: public holidays and business days by country
+
+    Usage:
+      holidays list COUNTRY YEAR
+      holidays check COUNTRY DATE
+      holidays is-business-day COUNTRY DATE
+      holidays add-business-days COUNTRY DATE N
+      holidays business-days-between COUNTRY START END
+      holidays countries
+
+    COUNTRY is an ISO 3166-1 alpha-2 code: US, GB, CA, DE, AU, FR or JP.
+    DATE is YYYY-MM-DD. YEAR is 2000 to 2099. N may be negative.
+    business-days-between counts from START up to but not including END.
+
+    Options:
+      --json      print JSON instead of text
+      -h, --help  show this help
+      --version   print the version
+
+    Exit status: 0 on success, 2 on bad input, 1 when output cannot be written.
+    """
+
+/// What a run prints and the exit status it ends with.
+pub struct Outcome {
+    pub code: u8
+    pub stdout: str
+    pub stderr: str
+}
+
+/// Bad input: an unknown command, a missing argument or a value that does not parse.
+pub struct CliError {
+    pub kind: str
+    pub message: str
+}
+
+@derive(std.Json)
+pub struct HolidayJson {
+    pub date: str
+    pub weekday: str
+    pub name: str
+    pub local_name: str
+    pub observed: bool
+}
+
+@derive(std.Json)
+pub struct ListJson {
+    pub country: str
+    pub year: i64
+    pub holidays: Vec<HolidayJson>
+}
+
+@derive(std.Json)
+pub struct CheckJson {
+    pub country: str
+    pub date: str
+    pub weekday: str
+    pub holiday: bool
+    pub holidays: Vec<HolidayJson>
+}
+
+@derive(std.Json)
+pub struct BusinessDayJson {
+    pub country: str
+    pub date: str
+    pub weekday: str
+    pub business_day: bool
+    pub weekend: bool
+    pub holidays: Vec<HolidayJson>
+}
+
+@derive(std.Json)
+pub struct AddJson {
+    pub country: str
+    pub start: str
+    pub days: i64
+    pub date: str
+}
+
+@derive(std.Json)
+pub struct BetweenJson {
+    pub country: str
+    pub start: str
+    pub end: str
+    pub business_days: i64
+}
+
+@derive(std.Json)
+pub struct CountryJson {
+    pub code: str
+    pub name: str
+    pub scope: str
+    pub weekend: Vec<str>
+}
+
+@derive(std.Json)
+pub struct CountriesJson {
+    pub countries: Vec<CountryJson>
+}
+
+@derive(std.Json)
+pub struct ErrorJson {
+    pub error: str
+    pub message: str
+}
+
+priv fn bad(kind: str, message: str) -> CliError {
+    CliError { kind: kind.clone(), message: message.clone() }
+}
+
+priv fn parse_country(code: str) -> holidays.Country fails { CliError } {
+    holidays.country(code) catch {
+        holidays.UnsupportedCountry { .. } => fail bad("unsupported_country", "unsupported country `$code`: use one of US, GB, CA, DE, AU, FR, JP")
+    }
+}
+
+priv fn parse_day(text: str) -> holidays.Date fails { CliError } {
+    let d = holidays.parse_date(text) catch {
+        holidays.InvalidDate { input: _, reason } => fail bad("invalid_date", "invalid date `$text`: $reason")
+    }
+    supported(d.year)?
+    d
+}
+
+priv fn supported(year: i64) -> () fails { CliError } {
+    holidays.check_year(year) catch {
+        holidays.UnsupportedYear { .. } => fail bad("unsupported_year", "year $year is outside the supported range ${holidays.FIRST_YEAR} to ${holidays.LAST_YEAR}")
+    }
+}
+
+priv fn parse_int(text: str, what: str) -> i64 fails { CliError } {
+    std.num.parse_i64(text) ?? fail bad("invalid_number", "invalid $what `$text`: expected a whole number")
+}
+
+/// Turns a library year failure into bad input; only walks that leave the
+/// supported years reach it.
+priv fn out_of_range() -> CliError {
+    bad("unsupported_year", "the result leaves the supported years ${holidays.FIRST_YEAR} to ${holidays.LAST_YEAR}")
+}
+
+priv fn json_holidays(list: Vec<holidays.Holiday>) -> Vec<HolidayJson> {
+    let out: Vec<HolidayJson> = []
+    for h in list {
+        out.push(HolidayJson {
+            date: h.date.to_iso(),
+            weekday: h.date.weekday().name(),
+            name: h.name.clone(),
+            local_name: h.local_name.clone(),
+            observed: h.observed,
+        })
+    }
+    out
+}
+
+priv fn names(list: Vec<holidays.Holiday>) -> str {
+    let parts: Vec<str> = []
+    for h in list {
+        parts.push(h.name.clone())
+    }
+    std.text.join(parts, ", ")
+}
+
+priv fn pad(text: str, width: u64) -> str {
+    let out = text.clone()
+    for _ in text.len()..width {
+        out.push(" ")
+    }
+    out
+}
+
+priv fn expect_args(args: Vec<str>, n: u64, usage: str) -> () fails { CliError } {
+    if args.len() != n {
+        fail bad("usage", "expected: holidays $usage")
+    }
+}
+
+priv fn cmd_list(args: Vec<str>, json: bool) -> str fails { CliError } {
+    expect_args(args, 2, "list COUNTRY YEAR")?
+    let c = parse_country(args[0])?
+    let year = parse_int(args[1], "year")?
+    supported(year)?
+    let list = holidays.in_year(c, year) ?? fail out_of_range()
+    if json {
+        return std.json.encode(ListJson { country: c.code(), year, holidays: json_holidays(list) })
+    }
+    let out = ""
+    for h in list {
+        out.push("${h.date.to_iso()}  ${pad(h.date.weekday().name(), 9)}  ${h.name}")
+        if h.local_name != h.name {
+            out.push(" (${h.local_name})")
+        }
+        out.push("\n")
+    }
+    out
+}
+
+priv fn cmd_check(args: Vec<str>, json: bool) -> str fails { CliError } {
+    expect_args(args, 2, "check COUNTRY DATE")?
+    let c = parse_country(args[0])?
+    let d = parse_day(args[1])?
+    let found = holidays.on_date(c, d) ?? fail out_of_range()
+    if json {
+        return std.json.encode(CheckJson {
+            country: c.code(),
+            date: d.to_iso(),
+            weekday: d.weekday().name(),
+            holiday: found.len() > 0,
+            holidays: json_holidays(found),
+        })
+    }
+    if found.len() == 0 {
+        "${d.to_iso()} is not a public holiday in ${c.code()}\n"
+    } else {
+        "${d.to_iso()} is a public holiday in ${c.code()}: ${names(found)}\n"
+    }
+}
+
+priv fn cmd_is_business_day(args: Vec<str>, json: bool) -> str fails { CliError } {
+    expect_args(args, 2, "is-business-day COUNTRY DATE")?
+    let c = parse_country(args[0])?
+    let d = parse_day(args[1])?
+    let found = holidays.on_date(c, d) ?? fail out_of_range()
+    let weekend = holidays.is_weekend(c, d)
+    let business = !weekend && found.len() == 0
+    if json {
+        return std.json.encode(BusinessDayJson {
+            country: c.code(),
+            date: d.to_iso(),
+            weekday: d.weekday().name(),
+            business_day: business,
+            weekend,
+            holidays: json_holidays(found),
+        })
+    }
+    if business {
+        "${d.to_iso()} is a business day in ${c.code()}\n"
+    } else if found.len() > 0 {
+        "${d.to_iso()} is not a business day in ${c.code()}: ${names(found)}\n"
+    } else {
+        "${d.to_iso()} is not a business day in ${c.code()}: ${d.weekday().name()} is a weekend day\n"
+    }
+}
+
+priv fn cmd_add(args: Vec<str>, json: bool) -> str fails { CliError } {
+    expect_args(args, 3, "add-business-days COUNTRY DATE N")?
+    let c = parse_country(args[0])?
+    let d = parse_day(args[1])?
+    let n = parse_int(args[2], "number of days")?
+    let result = holidays.add_business_days(c, d, n) ?? fail out_of_range()
+    if json {
+        return std.json.encode(AddJson { country: c.code(), start: d.to_iso(), days: n, date: result.to_iso() })
+    }
+    "${result.to_iso()}\n"
+}
+
+priv fn cmd_between(args: Vec<str>, json: bool) -> str fails { CliError } {
+    expect_args(args, 3, "business-days-between COUNTRY START END")?
+    let c = parse_country(args[0])?
+    let start = parse_day(args[1])?
+    let end = parse_day(args[2])?
+    let n = holidays.business_days_between(c, start, end) ?? fail out_of_range()
+    if json {
+        return std.json.encode(BetweenJson { country: c.code(), start: start.to_iso(), end: end.to_iso(), business_days: n })
+    }
+    "$n\n"
+}
+
+priv fn weekend_names(c: holidays.Country) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..7 {
+        let w = holidays.weekday_from_index(i.to_i64())
+        if c.is_weekend(w) {
+            out.push(w.name())
+        }
+    }
+    out
+}
+
+priv fn cmd_countries(args: Vec<str>, json: bool) -> str fails { CliError } {
+    expect_args(args, 0, "countries")?
+    if json {
+        let list: Vec<CountryJson> = []
+        for c in holidays.countries() {
+            list.push(CountryJson { code: c.code(), name: c.name(), scope: c.scope(), weekend: weekend_names(c) })
+        }
+        return std.json.encode(CountriesJson { countries: list })
+    }
+    let out = ""
+    for c in holidays.countries() {
+        out.push("${c.code()}  ${pad(c.name(), 15)}  ${c.scope()}; weekend ${std.text.join(weekend_names(c), " and ")}\n")
+    }
+    out
+}
+
+/// Whether `arg` looks like an option rather than a value such as `-3`.
+priv fn is_option(arg: str) -> bool {
+    if arg.len() < 2 || arg.byte(0) != '-' {
+        return false
+    }
+    let b = arg.byte(1)
+    !(b >= '0' && b <= '9')
+}
+
+priv fn dispatch(command: str, rest: Vec<str>, json: bool) -> str fails { CliError } {
+    if command == "list" {
+        cmd_list(rest, json)?
+    } else if command == "check" {
+        cmd_check(rest, json)?
+    } else if command == "is-business-day" {
+        cmd_is_business_day(rest, json)?
+    } else if command == "add-business-days" {
+        cmd_add(rest, json)?
+    } else if command == "business-days-between" {
+        cmd_between(rest, json)?
+    } else if command == "countries" {
+        cmd_countries(rest, json)?
+    } else {
+        fail bad("unknown_command", "unknown command `$command`; run `holidays --help`")
+    }
+}
+
+/// Runs the tool on `args` (without the program name) and returns what to print.
+pub fn run(args: Vec<str>) -> Outcome {
+    let json = false
+    let help = false
+    let version = false
+    let positional: Vec<str> = []
+    let unknown = ""
+    for a in args {
+        if a == "--json" {
+            json = true
+        } else if a == "-h" || a == "--help" || a == "help" {
+            help = true
+        } else if a == "--version" {
+            version = true
+        } else if is_option(a) {
+            if unknown.is_empty() {
+                unknown = a.clone()
+            }
+        } else {
+            positional.push(a.clone())
+        }
+    }
+    if help {
+        return Outcome { code: 0, stdout: USAGE, stderr: "" }
+    }
+    if version {
+        return Outcome { code: 0, stdout: "holidays $VERSION\n", stderr: "" }
+    }
+    let result = if !unknown.is_empty() {
+        Result<str, CliError>.Err(bad("unknown_option", "unknown option `$unknown`; run `holidays --help`"))
+    } else if positional.len() == 0 {
+        Result<str, CliError>.Err(bad("usage", "missing command; run `holidays --help`"))
+    } else {
+        let rest = positional.slice(1, positional.len())
+        try dispatch(positional[0], rest, json)
+    }
+    match result {
+        .Ok(text) => {
+            let body = if json { "$text\n" } else { text }
+            Outcome { code: 0, stdout: body, stderr: "" }
+        }
+        .Err(e) => {
+            if json {
+                let doc = std.json.encode(ErrorJson { error: e.kind.clone(), message: e.message.clone() })
+                Outcome { code: 2, stdout: "$doc\n", stderr: "" }
+            } else {
+                Outcome { code: 2, stdout: "", stderr: "holidays: ${e.message}\n" }
+            }
+        }
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    let outcome = run(std.os.args())
+    try {
+        if !outcome.stdout.is_empty() {
+            std.sys.Stdio.write_out(outcome.stdout)?
+        }
+        if !outcome.stderr.is_empty() {
+            std.sys.Stdio.eprintln(outcome.stderr.trim())
+        }
+        outcome.code
+    } catch {
+        std.sys.IoError { .. } => 1
+    }
+}

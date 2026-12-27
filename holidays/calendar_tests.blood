@@ -1,0 +1,166 @@
+namespace holidays
+
+/// The holidays of `c` in `year` as `"YYYY-MM-DD name"` lines.
+priv fn listing(c: Country, year: i64) -> Vec<str> fails { UnsupportedYear } {
+    let out: Vec<str> = []
+    for h in in_year(c, year)? {
+        out.push("${h.date.to_iso()} ${h.name}")
+    }
+    out
+}
+
+priv fn day(text: str) -> Date fails { InvalidDate } {
+    parse_date(text)?
+}
+
+/// The first holiday name on `text` in `c`, or `""` on an ordinary day.
+priv fn name_on(c: Country, text: str) -> str fails { InvalidDate, UnsupportedYear } {
+    let found = on_date(c, day(text)?)?
+    if found.len() == 0 { "" } else { found[0].name.clone() }
+}
+
+test "country codes" {
+    assert country("US")? == Country.US
+    assert country("jp")? == Country.JP
+    assert country(" gb ")? == Country.GB
+    assert (try country("XX")).is_err()
+    assert (try country("UK")).is_err()
+    assert (try country("USA")).is_err()
+    assert (try country("")).is_err()
+    assert countries().len() == 7
+    assert Country.FR.name() == "France"
+}
+
+test "US federal holidays 2026" {
+    let got = listing(Country.US, 2026)?
+    let want: Vec<str> = [
+        "2026-01-01 New Year's Day",
+        "2026-01-19 Birthday of Martin Luther King, Jr.",
+        "2026-02-16 Washington's Birthday",
+        "2026-05-25 Memorial Day",
+        "2026-06-19 Juneteenth National Independence Day",
+        "2026-07-03 Independence Day (observed)",
+        "2026-07-04 Independence Day",
+        "2026-09-07 Labor Day",
+        "2026-10-12 Columbus Day",
+        "2026-11-11 Veterans Day",
+        "2026-11-26 Thanksgiving Day",
+        "2026-12-25 Christmas Day",
+    ]
+    assert got == want
+}
+
+test "US observed days around weekends" {
+    assert name_on(Country.US, "2027-07-05")? == "Independence Day (observed)"
+    assert name_on(Country.US, "2027-07-04")? == "Independence Day"
+    assert name_on(Country.US, "2027-06-18")? == "Juneteenth National Independence Day (observed)"
+    assert name_on(Country.US, "2027-12-24")? == "Christmas Day (observed)"
+    // New Year's Day 2028 is a Saturday, observed on Friday 2027-12-31.
+    assert name_on(Country.US, "2027-12-31")? == "New Year's Day (observed)"
+    assert name_on(Country.US, "2021-12-31")? == "New Year's Day (observed)"
+    assert name_on(Country.US, "2020-06-19")? == ""
+    assert in_year(Country.US, 2027)?.len() == 15
+}
+
+test "GB bank holidays in England and Wales 2026" {
+    let got = listing(Country.GB, 2026)?
+    let want: Vec<str> = [
+        "2026-01-01 New Year's Day",
+        "2026-04-03 Good Friday",
+        "2026-04-06 Easter Monday",
+        "2026-05-04 Early May bank holiday",
+        "2026-05-25 Spring bank holiday",
+        "2026-08-31 Summer bank holiday",
+        "2026-12-25 Christmas Day",
+        "2026-12-26 Boxing Day",
+        "2026-12-28 Boxing Day (substitute day)",
+    ]
+    assert got == want
+}
+
+test "GB substitute days and one-off bank holidays" {
+    assert name_on(Country.GB, "2022-01-03")? == "New Year's Day (substitute day)"
+    assert name_on(Country.GB, "2022-12-26")? == "Boxing Day"
+    assert name_on(Country.GB, "2022-12-27")? == "Christmas Day (substitute day)"
+    assert name_on(Country.GB, "2021-12-27")? == "Christmas Day (substitute day)"
+    assert name_on(Country.GB, "2021-12-28")? == "Boxing Day (substitute day)"
+    assert name_on(Country.GB, "2022-06-02")? == "Spring bank holiday"
+    assert name_on(Country.GB, "2022-06-03")? == "Platinum Jubilee of Queen Elizabeth II"
+    assert name_on(Country.GB, "2022-05-30")? == ""
+    assert name_on(Country.GB, "2023-05-08")? == "Coronation of King Charles III"
+    assert name_on(Country.GB, "2020-05-08")? == "Early May bank holiday (VE day)"
+    assert name_on(Country.GB, "2020-05-04")? == ""
+}
+
+test "Japanese national holidays 2026" {
+    let got = listing(Country.JP, 2026)?
+    let want: Vec<str> = [
+        "2026-01-01 New Year's Day",
+        "2026-01-12 Coming of Age Day",
+        "2026-02-11 National Foundation Day",
+        "2026-02-23 The Emperor's Birthday",
+        "2026-03-20 Vernal Equinox Day",
+        "2026-04-29 Showa Day",
+        "2026-05-03 Constitution Memorial Day",
+        "2026-05-04 Greenery Day",
+        "2026-05-05 Children's Day",
+        "2026-05-06 Substitute Holiday (Constitution Memorial Day)",
+        "2026-07-20 Marine Day",
+        "2026-08-11 Mountain Day",
+        "2026-09-21 Respect for the Aged Day",
+        "2026-09-22 Citizens' Holiday",
+        "2026-09-23 Autumnal Equinox Day",
+        "2026-10-12 Sports Day",
+        "2026-11-03 Culture Day",
+        "2026-11-23 Labour Thanksgiving Day",
+    ]
+    assert got == want
+    let local = on_date(Country.JP, day("2026-05-06")?)?
+    assert local[0].local_name == "振替休日"
+    assert local[0].observed
+}
+
+test "Japanese holidays in 2019 and the Olympic years" {
+    assert name_on(Country.JP, "2019-04-30")? == "Citizens' Holiday"
+    assert name_on(Country.JP, "2019-05-01")? == "Enthronement Day"
+    assert name_on(Country.JP, "2019-05-02")? == "Citizens' Holiday"
+    assert name_on(Country.JP, "2019-05-06")? == "Substitute Holiday (Children's Day)"
+    assert name_on(Country.JP, "2019-08-12")? == "Substitute Holiday (Mountain Day)"
+    assert name_on(Country.JP, "2019-10-22")? == "Enthronement Ceremony Day"
+    assert name_on(Country.JP, "2019-12-23")? == ""
+    assert name_on(Country.JP, "2018-12-23")? == "The Emperor's Birthday"
+    assert name_on(Country.JP, "2018-12-24")? == "Substitute Holiday (The Emperor's Birthday)"
+    assert name_on(Country.JP, "2020-07-24")? == "Sports Day"
+    assert name_on(Country.JP, "2021-08-09")? == "Substitute Holiday (Mountain Day)"
+    assert name_on(Country.JP, "2021-07-19")? == ""
+    assert name_on(Country.JP, "2005-04-29")? == "Greenery Day"
+    assert in_year(Country.JP, 2019)?.len() == 22
+}
+
+test "Canada, Germany, Australia and France 2026" {
+    assert name_on(Country.CA, "2026-05-18")? == "Victoria Day"
+    assert name_on(Country.CA, "2026-09-30")? == "National Day for Truth and Reconciliation"
+    assert name_on(Country.CA, "2026-10-12")? == "Thanksgiving"
+    assert name_on(Country.CA, "2026-12-28")? == "Boxing Day (observed)"
+    assert name_on(Country.CA, "2026-04-06")? == ""
+    assert in_year(Country.CA, 2026)?.len() == 11
+    assert name_on(Country.DE, "2026-05-14")? == "Ascension Day"
+    assert name_on(Country.DE, "2026-05-25")? == "Whit Monday"
+    assert name_on(Country.DE, "2017-10-31")? == "Reformation Day (500th anniversary)"
+    assert name_on(Country.DE, "2026-10-31")? == ""
+    assert in_year(Country.DE, 2026)?.len() == 9
+    assert name_on(Country.AU, "2026-01-26")? == "Australia Day"
+    assert name_on(Country.AU, "2026-04-25")? == "Anzac Day"
+    assert name_on(Country.AU, "2026-04-27")? == ""
+    assert name_on(Country.AU, "2026-12-28")? == "Boxing Day (observed)"
+    assert name_on(Country.FR, "2026-07-14")? == "Bastille Day"
+    assert on_date(Country.FR, day("2026-05-25")?)?[0].local_name == "Lundi de Pentecôte"
+    assert in_year(Country.FR, 2026)?.len() == 11
+}
+
+test "unsupported years" {
+    assert (try in_year(Country.US, 1999)).is_err()
+    assert (try in_year(Country.US, 2100)).is_err()
+    assert in_year(Country.US, 2000)?.len() > 0
+    assert in_year(Country.JP, 2099)?.len() > 0
+}

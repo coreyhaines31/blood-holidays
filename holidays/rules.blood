@@ -1,0 +1,64 @@
+/// Rule helpers that compute a holiday's date for a year: Easter, nth and last
+/// weekdays of a month, and the Japanese equinox days.
+namespace holidays
+
+/// Easter Sunday in the Gregorian calendar (the anonymous Gregorian computus,
+/// also known as the Meeus/Jones/Butcher algorithm).
+pub fn easter_sunday(year: i64) -> Date {
+    let a = year % 19
+    let b = year / 100
+    let c = year % 100
+    let d = b / 4
+    let e = b % 4
+    let f = (b + 8) / 25
+    let g = (b - f + 1) / 3
+    let h = (19 * a + b - d - g + 15) % 30
+    let i = c / 4
+    let k = c % 4
+    let l = (32 + 2 * e + 2 * i - h - k) % 7
+    let m = (a + 11 * h + 22 * l) / 451
+    let month = (h + l - 7 * m + 114) / 31
+    let day = (h + l - 7 * m + 114) % 31 + 1
+    Date { year, month, day }
+}
+
+/// The `n`th (1-based) `weekday` of `month`, such as the 4th Thursday of November.
+pub fn nth_weekday(year: i64, month: i64, weekday: Weekday, n: i64) -> Date {
+    let first = Date { year, month, day: 1 }
+    let offset = (weekday.index() - first.weekday().index() + 7) % 7
+    Date { year, month, day: 1 + offset + (n - 1) * 7 }
+}
+
+/// The last `weekday` of `month`, such as the last Monday of May.
+pub fn last_weekday(year: i64, month: i64, weekday: Weekday) -> Date {
+    let last = Date { year, month, day: days_in_month(year, month) }
+    let back = (last.weekday().index() - weekday.index() + 7) % 7
+    last.add_days(0 - back)
+}
+
+/// The last `weekday` strictly before `year-month-day`, such as the Monday
+/// before May 25 (Victoria Day in Canada).
+pub fn weekday_before(year: i64, month: i64, day: i64, weekday: Weekday) -> Date {
+    let prev = Date { year, month, day }.add_days(-1)
+    let back = (prev.weekday().index() - weekday.index() + 7) % 7
+    prev.add_days(0 - back)
+}
+
+/// The March day of the vernal equinox in Japan Standard Time, from the formula the
+/// National Astronomical Observatory of Japan publishes for 1980 to 2099:
+/// floor(20.8431 + 0.242194 * (y - 1980) - floor((y - 1980) / 4)).
+pub fn japan_vernal_equinox(year: i64) -> Date {
+    Date { year, month: 3, day: equinox_day(year, 20_843_100) }
+}
+
+/// The September day of the autumnal equinox in Japan Standard Time:
+/// floor(23.2488 + 0.242194 * (y - 1980) - floor((y - 1980) / 4)).
+pub fn japan_autumnal_equinox(year: i64) -> Date {
+    Date { year, month: 9, day: equinox_day(year, 23_248_800) }
+}
+
+/// The equinox formula in millionths, so it needs no floating point.
+priv fn equinox_day(year: i64, base_millionths: i64) -> i64 {
+    let n = year - 1980
+    (base_millionths + 242_194 * n) / 1_000_000 - n / 4
+}

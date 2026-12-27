@@ -1,0 +1,33 @@
+namespace holidays
+
+test "Easter Sunday from the Gregorian computus" {
+    assert easter_sunday(2026).to_iso() == "2026-04-05"
+    assert easter_sunday(2025).to_iso() == "2025-04-20"
+    assert easter_sunday(2024).to_iso() == "2024-03-31"
+    assert easter_sunday(2019).to_iso() == "2019-04-21"
+    assert easter_sunday(2000).to_iso() == "2000-04-23"
+    assert easter_sunday(2038).to_iso() == "2038-04-25"
+    assert easter_sunday(2008).to_iso() == "2008-03-23"
+    assert easter_sunday(1818).to_iso() == "1818-03-22"
+}
+
+test "nth and last weekdays" {
+    assert nth_weekday(2026, 11, Weekday.Thursday, 4).to_iso() == "2026-11-26"
+    assert nth_weekday(2026, 1, Weekday.Monday, 3).to_iso() == "2026-01-19"
+    assert nth_weekday(2026, 9, Weekday.Monday, 1).to_iso() == "2026-09-07"
+    assert nth_weekday(2026, 8, Weekday.Saturday, 1).to_iso() == "2026-08-01"
+    assert last_weekday(2026, 5, Weekday.Monday).to_iso() == "2026-05-25"
+    assert last_weekday(2027, 5, Weekday.Monday).to_iso() == "2027-05-31"
+    assert last_weekday(2026, 2, Weekday.Saturday).to_iso() == "2026-02-28"
+    assert weekday_before(2026, 5, 25, Weekday.Monday).to_iso() == "2026-05-18"
+    assert weekday_before(2027, 5, 25, Weekday.Monday).to_iso() == "2027-05-24"
+}
+
+test "Japanese equinox days" {
+    assert japan_vernal_equinox(2026).to_iso() == "2026-03-20"
+    assert japan_autumnal_equinox(2026).to_iso() == "2026-09-23"
+    assert japan_vernal_equinox(2024).to_iso() == "2024-03-20"
+    assert japan_autumnal_equinox(2024).to_iso() == "2024-09-22"
+    assert japan_vernal_equinox(2023).to_iso() == "2023-03-21"
+    assert japan_autumnal_equinox(2012).to_iso() == "2012-09-22"
+}
