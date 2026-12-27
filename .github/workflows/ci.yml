@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Clang
+        run: sudo apt-get update && sudo apt-get install -y clang lld
+
+      - name: Install the pinned Blood toolchain
+        run: |
+          ver=$(sed -n 's/.*toolchain: *"\([^"]*\)".*/\1/p' workspace.blood package.blood 2>/dev/null | head -n 1)
+          test -n "$ver"
+          echo "Blood $ver"
+          curl -fsSLO "https://raw.githubusercontent.com/anomalyco/blood/v$ver/tools/install/install.sh"
+          sh install.sh --version "$ver"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Fetch packages
+        run: blood pkg fetch
+
+      - name: Check
+        run: blood check
+
+      - name: Test
+        run: blood test
+
+      - name: Build
+        run: mkdir -p bin && blood build holidays_cli.main -o bin/holidays
+
+      - name: CLI smoke test
+        run: |
+          ./bin/holidays --help
+          ./bin/holidays list US 2026 | grep -q '2026-11-26  Thursday   Thanksgiving Day'
+          test "$(./bin/holidays add-business-days US 2026-12-24 3)" = "2026-12-30"
+          ./bin/holidays --json check GB 2026-12-25 | grep -q '"holiday":true'
+          if ./bin/holidays check XX 2026-01-01; then
+            echo "expected a non-zero exit for an unsupported country" >&2
+            exit 1
+          fi
