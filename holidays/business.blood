@@ -1,0 +1,82 @@
+/// Business days: weekdays that are not public holidays.
+namespace holidays
+
+/// Whether `d` falls on the weekend of `c`.
+pub fn is_weekend(c: Country, d: Date) -> bool {
+    c.is_weekend(d.weekday())
+}
+
+/// Whether `d` is a business day in `c`: not a weekend day and not a public
+/// holiday or observed day off.
+pub fn is_business_day(c: Country, d: Date) -> bool fails { UnsupportedYear } {
+    !is_weekend(c, d) && !is_holiday(c, d)?
+}
+
+/// The day numbers (see `Date.to_days`) of every holiday of `c` in `year`.
+priv fn holiday_days(c: Country, year: i64) -> Set<i64> fails { UnsupportedYear } {
+    let days: Set<i64> = []
+    for h in in_year(c, year)? {
+        days.insert(h.date.to_days())
+    }
+    days
+}
+
+/// The most business days any offset inside the supported years can need.
+priv const MAX_OFFSET: i64 = 40_000
+
+/// The date `n` business days after `start` in `c`, skipping weekends and public
+/// holidays; a negative `n` counts backward. `n = 0` returns `start` unchanged,
+/// even when it is not a business day. Fails when the walk leaves the supported
+/// years.
+pub fn add_business_days(c: Country, start: Date, n: i64) -> Date fails { UnsupportedYear } {
+    check_year(start.year)?
+    if n > MAX_OFFSET {
+        fail UnsupportedYear { year: LAST_YEAR + 1 }
+    }
+    if n < 0 - MAX_OFFSET {
+        fail UnsupportedYear { year: FIRST_YEAR - 1 }
+    }
+    let step: i64 = if n < 0 { -1 } else { 1 }
+    let left = if n < 0 { 0 - n } else { n }
+    let d = start
+    let year = start.year
+    let days = holiday_days(c, year)?
+    while left > 0 {
+        d = d.add_days(step)
+        if d.year != year {
+            year = d.year
+            days = holiday_days(c, year)?
+        }
+        if !c.is_weekend(d.weekday()) && !days.contains(d.to_days()) {
+            left -= 1
+        }
+    }
+    d
+}
+
+/// The number of business days in `c` from `start` up to but not including
+/// `end`. Negative when `end` is before `start`, so that
+/// `business_days_between(c, a, b) == -business_days_between(c, b, a)`.
+pub fn business_days_between(c: Country, start: Date, end: Date) -> i64 fails { UnsupportedYear } {
+    check_year(start.year)?
+    check_year(end.year)?
+    let from = start.to_days()
+    let to = end.to_days()
+    if to < from {
+        return 0 - business_days_between(c, end, start)?
+    }
+    let count: i64 = 0
+    let year = start.year
+    let days = holiday_days(c, year)?
+    for k in 0..(to - from).to_u64() {
+        let d = start.add_days(k.to_i64())
+        if d.year != year {
+            year = d.year
+            days = holiday_days(c, year)?
+        }
+        if !c.is_weekend(d.weekday()) && !days.contains(d.to_days()) {
+            count += 1
+        }
+    }
+    count
+}
