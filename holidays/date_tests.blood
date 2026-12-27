@@ -1,0 +1,55 @@
+namespace holidays
+
+test "leap years follow the Gregorian rule" {
+    assert is_leap_year(2024)
+    assert is_leap_year(2000)
+    assert !is_leap_year(1900)
+    assert !is_leap_year(2026)
+    assert days_in_month(2024, 2) == 29
+    assert days_in_month(2026, 2) == 28
+    assert days_in_month(2026, 4) == 30
+    assert days_in_month(2026, 13) == 0
+}
+
+test "parses and formats ISO dates" {
+    let d = parse_date("2026-11-26")?
+    assert d.year == 2026 && d.month == 11 && d.day == 26
+    assert d.to_iso() == "2026-11-26"
+    assert parse_date("2024-02-29")?.to_iso() == "2024-02-29"
+    assert date(5, 1, 9)?.to_iso() == "0005-01-09"
+}
+
+test "rejects invalid dates" {
+    assert (try parse_date("2026-02-29")).is_err()
+    assert (try parse_date("2026-13-01")).is_err()
+    assert (try parse_date("2026-04-31")).is_err()
+    assert (try parse_date("2026-00-10")).is_err()
+    assert (try parse_date("2026-1-01")).is_err()
+    assert (try parse_date("20261201")).is_err()
+    assert (try parse_date("2026-12-3x")).is_err()
+    assert (try parse_date("0000-01-01")).is_err()
+    assert (try parse_date("")).is_err()
+}
+
+test "day numbers round trip" {
+    assert date(1970, 1, 1)?.to_days() == 0
+    assert date(2000, 3, 1)?.to_days() == 11017
+    assert date(1969, 12, 31)?.to_days() == -1
+    assert from_days(20449).to_iso() == "2025-12-27"
+    let d = date(2024, 2, 28)?
+    assert d.add_days(1).to_iso() == "2024-02-29"
+    assert d.add_days(2).to_iso() == "2024-03-01"
+    assert date(2026, 3, 1)?.add_days(-1).to_iso() == "2026-02-28"
+    assert date(1, 1, 1)?.add_days(0).to_iso() == "0001-01-01"
+    assert from_days(date(9999, 12, 31)?.to_days()).to_iso() == "9999-12-31"
+}
+
+test "weekdays" {
+    assert date(1970, 1, 1)?.weekday() == Weekday.Thursday
+    assert date(2026, 11, 26)?.weekday() == Weekday.Thursday
+    assert date(2027, 7, 4)?.weekday() == Weekday.Sunday
+    assert date(2026, 12, 27)?.weekday() == Weekday.Sunday
+    assert date(1969, 12, 28)?.weekday() == Weekday.Sunday
+    assert Weekday.Saturday.name() == "Saturday"
+    assert weekday_from_index(-1) == Weekday.Sunday
+}
