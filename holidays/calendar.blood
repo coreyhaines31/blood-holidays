@@ -1,0 +1,346 @@
+/// The holiday rules of each country, and the year listings built from them.
+namespace holidays
+
+/// One public holiday on one date.
+pub struct Holiday {
+    pub date: Date
+    /// The English name, such as `"Thanksgiving Day"`.
+    pub name: str
+    /// The name in the country's language (the English name for US, GB and AU).
+    pub local_name: str
+    /// True for a day off that replaces a holiday falling on a weekend, or for a
+    /// Japanese citizens' holiday between two holidays.
+    pub observed: bool
+}
+
+/// The year is outside the supported range, `FIRST_YEAR` to `LAST_YEAR`.
+@derive(Copy)
+pub struct UnsupportedYear {
+    pub year: i64
+}
+
+/// The first year the rules cover.
+pub const FIRST_YEAR: i64 = 2000
+
+/// The last year the rules cover (the Japanese equinox formula ends in 2099).
+pub const LAST_YEAR: i64 = 2099
+
+/// Fails unless `year` is between `FIRST_YEAR` and `LAST_YEAR`.
+pub fn check_year(year: i64) -> () fails { UnsupportedYear } {
+    if year < FIRST_YEAR || year > LAST_YEAR {
+        fail UnsupportedYear { year }
+    }
+}
+
+/// A holiday as a rule defines it, before weekend observance.
+priv struct Rule {
+    date: Date
+    name: str
+    local_name: str
+    /// Whether the country's observed rule may move it off a weekend.
+    moves: bool
+}
+
+priv fn add(mut out: Vec<Rule>, date: Date, name: str, local_name: str, moves: bool) {
+    out.push(Rule { date, name: name.clone(), local_name: local_name.clone(), moves })
+}
+
+priv fn on(year: i64, month: i64, day: i64) -> Date {
+    Date { year, month, day }
+}
+
+priv fn us_rules(y: i64, mut out: Vec<Rule>) {
+    add(mut out, on(y, 1, 1), "New Year's Day", "New Year's Day", true)
+    add(mut out, nth_weekday(y, 1, .Monday, 3), "Birthday of Martin Luther King, Jr.", "Birthday of Martin Luther King, Jr.", true)
+    add(mut out, nth_weekday(y, 2, .Monday, 3), "Washington's Birthday", "Washington's Birthday", true)
+    add(mut out, last_weekday(y, 5, .Monday), "Memorial Day", "Memorial Day", true)
+    if y >= 2021 {
+        add(mut out, on(y, 6, 19), "Juneteenth National Independence Day", "Juneteenth National Independence Day", true)
+    }
+    add(mut out, on(y, 7, 4), "Independence Day", "Independence Day", true)
+    add(mut out, nth_weekday(y, 9, .Monday, 1), "Labor Day", "Labor Day", true)
+    add(mut out, nth_weekday(y, 10, .Monday, 2), "Columbus Day", "Columbus Day", true)
+    add(mut out, on(y, 11, 11), "Veterans Day", "Veterans Day", true)
+    add(mut out, nth_weekday(y, 11, .Thursday, 4), "Thanksgiving Day", "Thanksgiving Day", true)
+    add(mut out, on(y, 12, 25), "Christmas Day", "Christmas Day", true)
+}
+
+priv fn gb(mut out: Vec<Rule>, date: Date, name: str, moves: bool) {
+    add(mut out, date, name, name, moves)
+}
+
+priv fn gb_rules(y: i64, mut out: Vec<Rule>) {
+    let easter = easter_sunday(y)
+    gb(mut out, on(y, 1, 1), "New Year's Day", true)
+    gb(mut out, easter.add_days(-2), "Good Friday", false)
+    gb(mut out, easter.add_days(1), "Easter Monday", false)
+    if y == 2020 {
+        gb(mut out, on(y, 5, 8), "Early May bank holiday (VE day)", false)
+    } else {
+        gb(mut out, nth_weekday(y, 5, .Monday, 1), "Early May bank holiday", false)
+    }
+    let spring = match y {
+        2002 => on(y, 6, 4)
+        2012 => on(y, 6, 4)
+        2022 => on(y, 6, 2)
+        _ => last_weekday(y, 5, .Monday)
+    }
+    gb(mut out, spring, "Spring bank holiday", false)
+    gb(mut out, last_weekday(y, 8, .Monday), "Summer bank holiday", false)
+    gb(mut out, on(y, 12, 25), "Christmas Day", true)
+    gb(mut out, on(y, 12, 26), "Boxing Day", true)
+    match y {
+        2002 => gb(mut out, on(y, 6, 3), "Golden Jubilee of Queen Elizabeth II", false)
+        2011 => gb(mut out, on(y, 4, 29), "Wedding of Prince William and Catherine Middleton", false)
+        2012 => gb(mut out, on(y, 6, 5), "Diamond Jubilee of Queen Elizabeth II", false)
+        2022 => {
+            gb(mut out, on(y, 6, 3), "Platinum Jubilee of Queen Elizabeth II", false)
+            gb(mut out, on(y, 9, 19), "State Funeral of Queen Elizabeth II", false)
+        }
+        2023 => gb(mut out, on(y, 5, 8), "Coronation of King Charles III", false)
+        _ => {}
+    }
+}
+
+priv fn ca_rules(y: i64, mut out: Vec<Rule>) {
+    add(mut out, on(y, 1, 1), "New Year's Day", "Jour de l'An", true)
+    add(mut out, easter_sunday(y).add_days(-2), "Good Friday", "Vendredi saint", false)
+    add(mut out, weekday_before(y, 5, 25, .Monday), "Victoria Day", "Fête de la Reine", false)
+    add(mut out, on(y, 7, 1), "Canada Day", "Fête du Canada", true)
+    add(mut out, nth_weekday(y, 9, .Monday, 1), "Labour Day", "Fête du Travail", false)
+    if y >= 2021 {
+        add(mut out, on(y, 9, 30), "National Day for Truth and Reconciliation", "Journée nationale de la vérité et de la réconciliation", true)
+    }
+    add(mut out, nth_weekday(y, 10, .Monday, 2), "Thanksgiving", "Action de grâce", false)
+    add(mut out, on(y, 11, 11), "Remembrance Day", "Jour du Souvenir", true)
+    add(mut out, on(y, 12, 25), "Christmas Day", "Noël", true)
+    add(mut out, on(y, 12, 26), "Boxing Day", "Lendemain de Noël", true)
+}
+
+priv fn de_rules(y: i64, mut out: Vec<Rule>) {
+    let easter = easter_sunday(y)
+    add(mut out, on(y, 1, 1), "New Year's Day", "Neujahr", false)
+    add(mut out, easter.add_days(-2), "Good Friday", "Karfreitag", false)
+    add(mut out, easter.add_days(1), "Easter Monday", "Ostermontag", false)
+    add(mut out, on(y, 5, 1), "Labour Day", "Tag der Arbeit", false)
+    add(mut out, easter.add_days(39), "Ascension Day", "Christi Himmelfahrt", false)
+    add(mut out, easter.add_days(50), "Whit Monday", "Pfingstmontag", false)
+    add(mut out, on(y, 10, 3), "German Unity Day", "Tag der Deutschen Einheit", false)
+    if y == 2017 {
+        add(mut out, on(y, 10, 31), "Reformation Day (500th anniversary)", "Reformationstag", false)
+    }
+    add(mut out, on(y, 12, 25), "Christmas Day", "1. Weihnachtsfeiertag", false)
+    add(mut out, on(y, 12, 26), "Second Day of Christmas", "2. Weihnachtsfeiertag", false)
+}
+
+priv fn au_rules(y: i64, mut out: Vec<Rule>) {
+    let easter = easter_sunday(y)
+    add(mut out, on(y, 1, 1), "New Year's Day", "New Year's Day", true)
+    add(mut out, on(y, 1, 26), "Australia Day", "Australia Day", true)
+    add(mut out, easter.add_days(-2), "Good Friday", "Good Friday", false)
+    add(mut out, easter.add_days(1), "Easter Monday", "Easter Monday", false)
+    add(mut out, on(y, 4, 25), "Anzac Day", "Anzac Day", false)
+    if y == 2022 {
+        add(mut out, on(y, 9, 22), "National Day of Mourning for Queen Elizabeth II", "National Day of Mourning for Queen Elizabeth II", false)
+    }
+    add(mut out, on(y, 12, 25), "Christmas Day", "Christmas Day", true)
+    add(mut out, on(y, 12, 26), "Boxing Day", "Boxing Day", true)
+}
+
+priv fn fr_rules(y: i64, mut out: Vec<Rule>) {
+    let easter = easter_sunday(y)
+    add(mut out, on(y, 1, 1), "New Year's Day", "Jour de l'an", false)
+    add(mut out, easter.add_days(1), "Easter Monday", "Lundi de Pâques", false)
+    add(mut out, on(y, 5, 1), "Labour Day", "Fête du Travail", false)
+    add(mut out, on(y, 5, 8), "Victory in Europe Day", "Victoire 1945", false)
+    add(mut out, easter.add_days(39), "Ascension Day", "Ascension", false)
+    add(mut out, easter.add_days(50), "Whit Monday", "Lundi de Pentecôte", false)
+    add(mut out, on(y, 7, 14), "Bastille Day", "Fête nationale", false)
+    add(mut out, on(y, 8, 15), "Assumption Day", "Assomption", false)
+    add(mut out, on(y, 11, 1), "All Saints' Day", "Toussaint", false)
+    add(mut out, on(y, 11, 11), "Armistice Day", "Armistice 1918", false)
+    add(mut out, on(y, 12, 25), "Christmas Day", "Noël", false)
+}
+
+priv fn jp_rules(y: i64, mut out: Vec<Rule>) {
+    add(mut out, on(y, 1, 1), "New Year's Day", "元日", true)
+    add(mut out, nth_weekday(y, 1, .Monday, 2), "Coming of Age Day", "成人の日", true)
+    add(mut out, on(y, 2, 11), "National Foundation Day", "建国記念の日", true)
+    if y >= 2020 {
+        add(mut out, on(y, 2, 23), "The Emperor's Birthday", "天皇誕生日", true)
+    }
+    add(mut out, japan_vernal_equinox(y), "Vernal Equinox Day", "春分の日", true)
+    if y >= 2007 {
+        add(mut out, on(y, 4, 29), "Showa Day", "昭和の日", true)
+    } else {
+        add(mut out, on(y, 4, 29), "Greenery Day", "みどりの日", true)
+    }
+    if y == 2019 {
+        add(mut out, on(y, 5, 1), "Enthronement Day", "天皇の即位の日", true)
+    }
+    add(mut out, on(y, 5, 3), "Constitution Memorial Day", "憲法記念日", true)
+    if y >= 2007 {
+        add(mut out, on(y, 5, 4), "Greenery Day", "みどりの日", true)
+    }
+    add(mut out, on(y, 5, 5), "Children's Day", "こどもの日", true)
+    let marine = match y {
+        2020 => on(y, 7, 23)
+        2021 => on(y, 7, 22)
+        _ => if y <= 2002 { on(y, 7, 20) } else { nth_weekday(y, 7, .Monday, 3) }
+    }
+    add(mut out, marine, "Marine Day", "海の日", true)
+    if y >= 2016 {
+        let mountain = match y {
+            2020 => on(y, 8, 10)
+            2021 => on(y, 8, 8)
+            _ => on(y, 8, 11)
+        }
+        add(mut out, mountain, "Mountain Day", "山の日", true)
+    }
+    let aged = if y <= 2002 { on(y, 9, 15) } else { nth_weekday(y, 9, .Monday, 3) }
+    add(mut out, aged, "Respect for the Aged Day", "敬老の日", true)
+    add(mut out, japan_autumnal_equinox(y), "Autumnal Equinox Day", "秋分の日", true)
+    if y <= 2019 {
+        add(mut out, nth_weekday(y, 10, .Monday, 2), "Health and Sports Day", "体育の日", true)
+    } else {
+        let sports = match y {
+            2020 => on(y, 7, 24)
+            2021 => on(y, 7, 23)
+            _ => nth_weekday(y, 10, .Monday, 2)
+        }
+        add(mut out, sports, "Sports Day", "スポーツの日", true)
+    }
+    if y == 2019 {
+        add(mut out, on(y, 10, 22), "Enthronement Ceremony Day", "即位礼正殿の儀の行われる日", true)
+    }
+    add(mut out, on(y, 11, 3), "Culture Day", "文化の日", true)
+    add(mut out, on(y, 11, 23), "Labour Thanksgiving Day", "勤労感謝の日", true)
+    if y <= 2018 {
+        add(mut out, on(y, 12, 23), "The Emperor's Birthday", "天皇誕生日", true)
+    }
+}
+
+priv fn rules_for(c: Country, y: i64) -> Vec<Rule> {
+    let out: Vec<Rule> = []
+    match c {
+        .US => us_rules(y, mut out)
+        .GB => gb_rules(y, mut out)
+        .CA => ca_rules(y, mut out)
+        .DE => de_rules(y, mut out)
+        .AU => au_rules(y, mut out)
+        .FR => fr_rules(y, mut out)
+        .JP => jp_rules(y, mut out)
+    }
+    out.sort_by { a, b => a.date.to_days().cmp(b.date.to_days()) }
+    out
+}
+
+priv fn holiday(date: Date, name: str, local_name: str, observed: bool) -> Holiday {
+    Holiday { date, name: name.clone(), local_name: local_name.clone(), observed }
+}
+
+/// The holidays one year's rules produce, with observed days added. An observed
+/// day can fall in a neighbouring year (US New Year's Day on a Saturday is
+/// observed on December 31).
+priv fn rule_year(c: Country, y: i64) -> Vec<Holiday> {
+    let rules = rules_for(c, y)
+    let taken: Set<i64> = []
+    let out: Vec<Holiday> = []
+    for r in rules {
+        taken.insert(r.date.to_days())
+        out.push(holiday(r.date, r.name, r.local_name, false))
+    }
+    let suffix = observed_suffix(c)
+    let local_suffix = observed_local_suffix(c)
+    match c.observed_rule() {
+        .None => {}
+        .NearestWeekday => {
+            for r in rules {
+                let w = r.date.weekday()
+                if r.moves && (w == Weekday.Saturday || w == Weekday.Sunday) {
+                    let d = if w == Weekday.Saturday { r.date.add_days(-1) } else { r.date.add_days(1) }
+                    out.push(holiday(d, "${r.name}$suffix", "${r.local_name}$local_suffix", true))
+                }
+            }
+        }
+        .NextFreeWeekday => {
+            for r in rules {
+                if r.moves && c.is_weekend(r.date.weekday()) {
+                    let d = r.date.add_days(1)
+                    while c.is_weekend(d.weekday()) || taken.contains(d.to_days()) {
+                        d = d.add_days(1)
+                    }
+                    taken.insert(d.to_days())
+                    out.push(holiday(d, "${r.name}$suffix", "${r.local_name}$local_suffix", true))
+                }
+            }
+        }
+        .Japan => {
+            let actual = taken.clone()
+            for r in rules {
+                if r.date.weekday() == Weekday.Sunday {
+                    let d = r.date.add_days(1)
+                    while taken.contains(d.to_days()) {
+                        d = d.add_days(1)
+                    }
+                    taken.insert(d.to_days())
+                    out.push(holiday(d, "Substitute Holiday (${r.name})", "振替休日", true))
+                }
+            }
+            for r in rules {
+                let mid = r.date.add_days(1)
+                let between = actual.contains(mid.add_days(1).to_days())
+                if between && !taken.contains(mid.to_days()) && mid.weekday() != Weekday.Sunday {
+                    taken.insert(mid.to_days())
+                    out.push(holiday(mid, "Citizens' Holiday", "国民の休日", true))
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Orders holidays by date, the rule's own day before an observed one.
+priv fn by_date(a: Holiday, b: Holiday) -> Ordering {
+    let days = a.date.to_days().cmp(b.date.to_days())
+    if days != Ordering.Equal {
+        return days
+    }
+    let ao: u64 = if a.observed { 1 } else { 0 }
+    let bo: u64 = if b.observed { 1 } else { 0 }
+    ao.cmp(bo)
+}
+
+/// Every public holiday of `c` dated in `year`, in date order, including observed
+/// days that the weekend rules add.
+pub fn in_year(c: Country, year: i64) -> Vec<Holiday> fails { UnsupportedYear } {
+    check_year(year)?
+    let out: Vec<Holiday> = []
+    for k in 0..3 {
+        let y = year - 1 + k.to_i64()
+        for h in move rule_year(c, y) {
+            if h.date.year == year {
+                out.push(move h)
+            }
+        }
+    }
+    out.sort_by { a, b => by_date(a, b) }
+    out
+}
+
+/// The holidays of `c` on `d`: empty on an ordinary day, usually one entry on a
+/// holiday.
+pub fn on_date(c: Country, d: Date) -> Vec<Holiday> fails { UnsupportedYear } {
+    let out: Vec<Holiday> = []
+    for h in move in_year(c, d.year)? {
+        if h.date == d {
+            out.push(move h)
+        }
+    }
+    out
+}
+
+/// Whether `d` is a public holiday (or an observed day off for one) in `c`.
+pub fn is_holiday(c: Country, d: Date) -> bool fails { UnsupportedYear } {
+    on_date(c, d)?.len() > 0
+}

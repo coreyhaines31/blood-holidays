@@ -1,0 +1,137 @@
+/// Supported countries, their weekends, and how each moves a holiday that falls
+/// on a weekend.
+namespace holidays
+
+/// A country with holiday rules, named by its ISO 3166-1 alpha-2 code.
+@derive(Copy, Eq, Show)
+pub enum Country {
+    US
+    GB
+    CA
+    DE
+    AU
+    FR
+    JP
+}
+
+/// The code is not a supported ISO 3166-1 alpha-2 country.
+pub struct UnsupportedCountry {
+    pub code: str
+}
+
+/// How a country treats a holiday that falls on a weekend.
+@derive(Copy, Eq, Show)
+pub enum ObservedRule {
+    /// No extra day off.
+    None
+    /// Saturday moves to the Friday before, Sunday to the Monday after (US federal).
+    NearestWeekday
+    /// The next weekday that is not already a holiday (GB, CA, AU).
+    NextFreeWeekday
+    /// Sunday moves to the next day that is not a holiday, and a day between two
+    /// holidays is a holiday too (Japan).
+    Japan
+}
+
+/// Every supported country, in a stable order.
+pub fn countries() -> Vec<Country> {
+    [.US, .GB, .CA, .DE, .AU, .FR, .JP]
+}
+
+/// The country for an ISO 3166-1 alpha-2 code, ignoring ASCII case.
+pub fn country(code: str) -> Country fails { UnsupportedCountry } {
+    let wanted = ascii_upper(code.trim())
+    for c in countries() {
+        if c.code() == wanted {
+            return c
+        }
+    }
+    fail UnsupportedCountry { code: code.clone() }
+}
+
+priv fn ascii_upper(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b >= 'a' && b <= 'z' {
+            out.push_byte(b - 32)
+        } else {
+            out.push_byte(b)
+        }
+    }
+    out.to_str() ?? ""
+}
+
+/// The ISO 3166-1 alpha-2 code, such as `"US"`.
+pub fn Country.code(c: Country) -> str {
+    match c {
+        .US => "US"
+        .GB => "GB"
+        .CA => "CA"
+        .DE => "DE"
+        .AU => "AU"
+        .FR => "FR"
+        .JP => "JP"
+    }
+}
+
+/// The country's English name.
+pub fn Country.name(c: Country) -> str {
+    match c {
+        .US => "United States"
+        .GB => "United Kingdom"
+        .CA => "Canada"
+        .DE => "Germany"
+        .AU => "Australia"
+        .FR => "France"
+        .JP => "Japan"
+    }
+}
+
+/// Which holidays the country's rules cover.
+pub fn Country.scope(c: Country) -> str {
+    match c {
+        .US => "Federal holidays (5 U.S.C. 6103)"
+        .GB => "Bank holidays in England and Wales"
+        .CA => "Federal general holidays (Canada Labour Code)"
+        .DE => "Nationwide public holidays"
+        .AU => "National public holidays observed in every state and territory"
+        .FR => "Nationwide public holidays (Code du travail L3133-1)"
+        .JP => "National holidays (Act on National Holidays)"
+    }
+}
+
+/// Whether `w` is a weekend day. Every supported country rests on Saturday and
+/// Sunday; a country with another weekend gets its own arm here.
+pub fn Country.is_weekend(c: Country, w: Weekday) -> bool {
+    match c {
+        _ => w == Weekday.Saturday || w == Weekday.Sunday
+    }
+}
+
+/// How the country moves a holiday that falls on a weekend.
+pub fn Country.observed_rule(c: Country) -> ObservedRule {
+    match c {
+        .US => .NearestWeekday
+        .GB | .CA | .AU => .NextFreeWeekday
+        .DE | .FR => .None
+        .JP => .Japan
+    }
+}
+
+/// The suffix added to a moved holiday's English name.
+priv fn observed_suffix(c: Country) -> str {
+    match c {
+        .GB => " (substitute day)"
+        _ => " (observed)"
+    }
+}
+
+/// The suffix added to a moved holiday's local name.
+priv fn observed_local_suffix(c: Country) -> str {
+    match c {
+        .GB => " (substitute day)"
+        .CA => " (jour férié reporté)"
+        _ => " (observed)"
+    }
+}
