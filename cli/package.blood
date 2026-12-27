@@ -1,0 +1,7 @@
+Package {
+    name: "holidays_cli"
+    version: "0.1.0"
+    entry: "holidays_cli.main"
+    deps: [Dep { name: "holidays" }]
+    caps: [.Stdio, .Env]
+}
