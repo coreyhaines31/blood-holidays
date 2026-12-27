@@ -1,0 +1,67 @@
+namespace holidays_cli
+
+test "check prints the holiday name" {
+    let o = run(["check", "GB", "2026-12-25"])
+    assert o.code == 0
+    assert o.stdout == "2026-12-25 is a public holiday in GB: Christmas Day\n"
+    assert run(["check", "gb", "2026-12-24"]).stdout == "2026-12-24 is not a public holiday in GB\n"
+}
+
+test "is-business-day explains why a day is off" {
+    assert run(["is-business-day", "US", "2026-11-26"]).stdout == "2026-11-26 is not a business day in US: Thanksgiving Day\n"
+    assert run(["is-business-day", "US", "2026-11-28"]).stdout == "2026-11-28 is not a business day in US: Saturday is a weekend day\n"
+    assert run(["is-business-day", "US", "2026-11-27"]).stdout == "2026-11-27 is a business day in US\n"
+}
+
+test "add-business-days accepts negative offsets" {
+    assert run(["add-business-days", "US", "2026-12-24", "3"]).stdout == "2026-12-30\n"
+    assert run(["add-business-days", "US", "2026-12-30", "-3"]).stdout == "2026-12-24\n"
+    assert run(["business-days-between", "US", "2026-12-21", "2027-01-04"]).stdout == "8\n"
+}
+
+test "list prints one line per holiday" {
+    let o = run(["list", "US", "2026"])
+    assert o.code == 0
+    let lines = o.stdout.trim().lines()
+    assert lines.len() == 12
+    assert lines[10] == "2026-11-26  Thursday   Thanksgiving Day"
+    let jp = run(["list", "JP", "2026"]).stdout.lines()
+    assert jp[0] == "2026-01-01  Thursday   New Year's Day (元日)"
+}
+
+test "json output" {
+    let o = run(["--json", "check", "GB", "2026-12-25"])
+    assert o.code == 0
+    assert o.stdout == "{\"country\":\"GB\",\"date\":\"2026-12-25\",\"weekday\":\"Friday\",\"holiday\":true,\"holidays\":[{\"date\":\"2026-12-25\",\"weekday\":\"Friday\",\"name\":\"Christmas Day\",\"local_name\":\"Christmas Day\",\"observed\":false}]}\n"
+    assert run(["add-business-days", "US", "2026-12-24", "3", "--json"]).stdout == "{\"country\":\"US\",\"start\":\"2026-12-24\",\"days\":3,\"date\":\"2026-12-30\"}\n"
+    let list = run(["list", "US", "2027", "--json"]).stdout
+    assert list.contains("{\"date\":\"2027-07-05\",\"weekday\":\"Monday\",\"name\":\"Independence Day (observed)\",\"local_name\":\"Independence Day (observed)\",\"observed\":true}")
+}
+
+test "bad input exits 2" {
+    let unsupported = run(["check", "XX", "2026-01-01"])
+    assert unsupported.code == 2
+    assert unsupported.stdout == ""
+    assert unsupported.stderr.contains("unsupported country `XX`")
+    assert run(["check", "US", "2026-02-30"]).code == 2
+    assert run(["check", "US", "26-01-01"]).code == 2
+    assert run(["list", "US", "1999"]).code == 2
+    assert run(["list", "US"]).code == 2
+    assert run(["add-business-days", "US", "2026-01-01", "x"]).code == 2
+    assert run(["add-business-days", "US", "2099-12-30", "10"]).code == 2
+    assert run(["frob"]).code == 2
+    assert run([]).code == 2
+    assert run(["--nope", "countries"]).code == 2
+    let j = run(["--json", "check", "US", "2026-02-30"])
+    assert j.code == 2
+    assert j.stdout == "{\"error\":\"invalid_date\",\"message\":\"invalid date `2026-02-30`: day does not exist in that month\"}\n"
+}
+
+test "help and version" {
+    let h = run(["--help"])
+    assert h.code == 0
+    assert h.stdout.contains("holidays add-business-days COUNTRY DATE N")
+    assert run(["list", "-h"]).code == 0
+    assert run(["--version"]).stdout == "holidays 0.1.0\n"
+    assert run(["countries"]).stdout.lines().len() == 7
+}
